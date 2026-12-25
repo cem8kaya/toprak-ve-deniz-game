@@ -1,0 +1,19 @@
+{
+  "name": "toprak-ve-deniz",
+  "version": "3.1.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.63.0",
+    "three": "^0.180.0"
+  },
+  "type": "module"
+}

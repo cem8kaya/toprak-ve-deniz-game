@@ -1,0 +1,16 @@
+// Gerçek oyunda gerçek ses akışı: işlemci doluyken (yazılım çizimi iki çekirdeği doldurur) tarayıcının saydığı ses boşluklarını okur.
+// node dev/audio-live.mjs dosya.html [--hint 0.06|playback] [--secs 25] [--slow 4] [--yuk 12]   (yuk: araya giren meşgul süreç sayısı; yavaş telefon çekirdeği benzetimi)
+import { chromium } from 'playwright'; import { pathToFileURL } from 'node:url'; import { resolve } from 'node:path'; import { spawn } from 'node:child_process';
+const av = process.argv.slice(2), arg = (k, d) => { const i = av.indexOf('--' + k); return i < 0 ? d : av[i + 1]; }, file = av[0], hint = arg('hint', null), SECS = +arg('secs', 25), slow = +arg('slow', 1);
+const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const p = await (await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'tr-TR' })).newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+await p.addInitScript((hint) => { const A = AudioContext; window.__ac = []; window.AudioContext = class extends A { constructor(o = {}) { super(hint ? { ...o, latencyHint: isNaN(+hint) ? hint : +hint } : o); window.__ac.push(this); } }; }, hint);
+await p.goto(pathToFileURL(resolve(file)).href); await p.waitForFunction(() => getComputedStyle(document.getElementById('yukle')).display === 'none', null, { timeout: 180000 });
+const tap = async (names) => { for (const n of names) { const l = p.getByRole('button', { name: n }).first(); if (await l.count() && await l.isVisible()) { await l.tap({ timeout: 90000 }); await p.waitForTimeout(900); return; } } };
+await tap(['Yeni çiftlik']); for (const n of ['Devam', 'İleri', 'Çiftliğe git', 'Başla', 'Toprağa in', 'Yola çık']) await tap([n]);
+const cdp = await p.context().newCDPSession(p); if (slow > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: slow }); await p.waitForTimeout(3000);
+const read = () => p.evaluate(() => { const c = window.__ac.at(-1); if (!c) return null; const s = c.playbackStats; return { st: c.state, base: c.baseLatency, out: c.outputLatency, u: s?.underrunEvents, ud: s?.underrunDuration, tot: s?.totalDuration, now: performance.now(), ct: c.currentTime }; });
+const busy = Array.from({ length: +arg('yuk', 0) }, () => spawn(process.execPath, ['-e', 'for(;;);'], { stdio: 'ignore' })); process.on('exit', () => busy.forEach((q) => q.kill('SIGKILL')));
+await p.waitForTimeout(1500); const a = await read(); let n = 0; await p.evaluate(() => { window.__f = 0; const f = () => { window.__f++; requestAnimationFrame(f); }; f(); }); await p.waitForTimeout(SECS * 1000); const z = await read(); n = await p.evaluate(() => window.__f);
+const w = (z.now - a.now) / 1000; console.log(JSON.stringify({ dosya: file.split('/').at(-1), hint, slow, yuk: busy.length, durum: z.st, gecikme_ms: [z.base, z.out].map((v) => Math.round(v * 1000)), kare_sn: +(n / w).toFixed(1), bosluk: z.u - a.u, bosluk_ms: Math.round((z.ud - a.ud) * 1000), saniyede: +((z.u - a.u) / w).toFixed(2), saat_kaymasi_ms: Math.round((w - (z.ct - a.ct)) * 1000), hata: errs }));
+busy.forEach((q) => q.kill('SIGKILL')); await b.close();
